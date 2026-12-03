@@ -39,8 +39,11 @@
   .filters{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:14px 0 4px;padding:12px;background:#fff;border:1px solid var(--line);border-radius:12px}
   .search{flex:0 0 240px;display:flex;align-items:center;gap:7px;border:1px solid var(--line);border-radius:9px;padding:8px 11px;background:#fff;color:var(--muted);font-size:12px}
   .search input{border:none;outline:none;flex:1;font-size:12px;background:transparent}
-  .sel{border:1px solid var(--line);border-radius:9px;padding:8px 11px;background:#fff;font-size:12px;color:#334155;cursor:pointer}
-  .sel:hover{border-color:#c7cdd6}
+  select.sel{-webkit-appearance:none;appearance:none;border:1px solid var(--line);border-radius:9px;padding:8px 26px 8px 11px;background:#fff url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 10 10'><path d='M1 3l4 4 4-4' stroke='%2364748b' fill='none' stroke-width='1.5'/></svg>") no-repeat right 9px center;font-size:12px;color:#334155;cursor:pointer;max-width:200px}
+  select.sel:hover{border-color:#c7cdd6}
+  select.sel:focus{outline:none;border-color:var(--accent)}
+  .toggle{border:1px solid var(--line);border-radius:9px;padding:8px 11px;background:#fff;font-size:12px;color:#475569;cursor:pointer;white-space:nowrap}
+  .toggle.on{background:var(--ink);color:#fff;border-color:var(--ink);font-weight:700}
   .filters .right{margin-left:auto;display:flex;align-items:center;gap:12px}
   .count{font-size:12px;color:var(--ink);font-weight:800}
   .count span{color:var(--muted);font-weight:500}
@@ -108,11 +111,24 @@
     <div class="chips" id="chips"></div>
 
     <div class="filters">
-      <div class="search">🔍 <input id="q" placeholder="브랜드·광고주·본문 검색"></div>
-      <div class="sel">모든 고민 ▾</div>
-      <div class="sel">형식: image ▾</div>
-      <div class="sel">살아있는 광고 ▾</div>
-      <div class="sel">오래 돌린 순 ▾</div>
+      <div class="search">🔍 <input id="q" placeholder="페이지·브랜드·본문 검색"></div>
+      <select class="sel" id="fConcern"><option value="">모든 고민</option></select>
+      <select class="sel" id="fCompany"><option value="">모든 법인</option></select>
+      <select class="sel" id="fBrand"><option value="">모든 브랜드</option></select>
+      <select class="sel" id="fGrade"><option value="">모든 편집</option></select>
+      <select class="sel" id="fLive">
+        <option value="all">모든 광고</option>
+        <option value="live">살아있는 광고</option>
+        <option value="ended">종료된 광고</option>
+      </select>
+      <select class="sel" id="fFormat"><option value="">영상+이미지</option></select>
+      <select class="sel" id="fSort">
+        <option value="days">오래 돌린 순</option>
+        <option value="recent">최근 시작 순</option>
+        <option value="variants">변형 많은 순</option>
+        <option value="seen">최근 본 순</option>
+      </select>
+      <div class="toggle" id="fReach">100만 미만 빼기</div>
       <div class="right"><span class="count" id="count">—</span></div>
     </div>
 
@@ -138,7 +154,8 @@ const GRADS=[['#f6d365','#fda085'],['#a1c4fd','#c2e9fb'],['#fbc2eb','#a6c1ee'],[
   ['#fccb90','#d57eeb'],['#e0c3fc','#8ec5fc'],['#f093fb','#f5576c'],['#5ee7df','#b490ca'],
   ['#c79081','#dfa579'],['#30cfd0','#330867'],['#ff9a9e','#fecfef'],['#a8edea','#fed6e3']];
 
-const state = { cat:'전체', dest:'all', q:'' };
+const state = { cat:'전체', dest:'all', q:'',
+  concern:'', company:'', brand:'', grade:'', live:'all', format:'', sort:'days', reach:false };
 let ADS = [];   // 창고에서 불러온 광고
 const grid = document.getElementById('grid');
 
@@ -171,11 +188,72 @@ function renderChips(){
   ordered.forEach(c=> chips.appendChild(mk(c, counts[c], state.cat===c)) );
 }
 
+// ===== 수집 데이터에서 법인(광고주) 자동 추출 — 협찬 페이지("…페이지는 X과(와) 함께합니다")의 X가 실제 광고주 =====
+function deriveFields(list){
+  list.forEach(a=>{
+    if(!a.company && a.brand){
+      const m=String(a.brand).match(/페이지는\s*(.+?)\s*과\(와\)\s*함께합니다/);
+      if(m) a.company=m[1].trim();
+    }
+  });
+}
+
+// ===== 드롭다운 옵션을 '실제 창고 데이터'에서 자동 생성 (스크랩될수록 늘어남) =====
+function fillSelect(id, field, allLabel, withCount){
+  const sel=document.getElementById(id); if(!sel) return;
+  const prev=sel.value;
+  const counts={};
+  ADS.forEach(a=>{ const v=a[field]; if(v==null||v==='') return; counts[v]=(counts[v]||0)+1; });
+  const vals=Object.keys(counts).sort((x,y)=>{
+    if(field==='brand'||field==='company'||field==='concern') return counts[y]-counts[x] || x.localeCompare(y,'ko');
+    return x.localeCompare(y,'ko');
+  });
+  const total=vals.reduce((s,v)=>s+counts[v],0);
+  let html=`<option value="">${allLabel}${withCount?` (${total})`:''}</option>`;
+  vals.forEach(v=>{ html+=`<option value="${String(v).replace(/"/g,'&quot;')}">${v}${withCount?` (${counts[v]})`:''}</option>`; });
+  sel.innerHTML=html;
+  if([...sel.options].some(o=>o.value===prev)) sel.value=prev;
+}
+function populateFilters(){
+  fillSelect('fConcern','concern','모든 고민',false);
+  fillSelect('fCompany','company','모든 법인',true);
+  fillSelect('fBrand','brand','모든 브랜드',true);
+  fillSelect('fGrade','grade','모든 편집',false);
+  // 형식: 영상+이미지(전체) + 실제 존재하는 형식들
+  const fmt=document.getElementById('fFormat'); const fprev=fmt.value;
+  const fc={}; ADS.forEach(a=>{ const v=a.creative_type||'image'; fc[v]=(fc[v]||0)+1; });
+  let fh='<option value="">영상+이미지</option>';
+  Object.keys(fc).sort().forEach(v=>{ fh+=`<option value="${v}">${v} (${fc[v]})</option>`; });
+  fmt.innerHTML=fh; if([...fmt.options].some(o=>o.value===fprev)) fmt.value=fprev;
+  // 법인/고민/편집 데이터가 아직 없으면 그 칸은 비활성(회색)으로 — 스크랩되면 자동 활성
+  [['fConcern','concern'],['fCompany','company'],['fGrade','grade']].forEach(([id,f])=>{
+    const has=ADS.some(a=>a[f]!=null&&a[f]!=='');
+    const el=document.getElementById(id);
+    el.disabled=!has; el.style.opacity=has?'1':'.5'; el.title=has?'':'아직 수집된 값이 없어요. 스크랩되면 자동으로 채워집니다.';
+  });
+}
+
 function renderGrid(){
   let list = ADS.slice();
   if(state.dest!=='all') list = list.filter(a=>a.dest_kind===state.dest);
   if(state.cat!=='전체') list = list.filter(a=>(a.category||'미분류')===state.cat);
-  if(state.q){ const q=state.q.toLowerCase(); list=list.filter(a=>((a.brand||'')+(a.company||'')+(a.title||'')).toLowerCase().includes(q)); }
+  if(state.concern) list = list.filter(a=>a.concern===state.concern);
+  if(state.company) list = list.filter(a=>a.company===state.company);
+  if(state.brand)   list = list.filter(a=>a.brand===state.brand);
+  if(state.grade)   list = list.filter(a=>a.grade===state.grade);
+  if(state.format)  list = list.filter(a=>(a.creative_type||'image')===state.format);
+  if(state.live==='live')  list = list.filter(a=>!!a.live);
+  if(state.live==='ended') list = list.filter(a=>!a.live);
+  if(state.reach)   list = list.filter(a=>Number(a.reach)>=1000000);
+  if(state.q){ const q=state.q.toLowerCase(); list=list.filter(a=>((a.brand||'')+(a.company||'')+(a.title||'')+(a.body||'')).toLowerCase().includes(q)); }
+  // 정렬
+  const sorters={
+    days:(a,b)=>(b.days||0)-(a.days||0),
+    recent:(a,b)=>String(b.started_on||'').localeCompare(String(a.started_on||'')),
+    variants:(a,b)=>(b.variants||0)-(a.variants||0),
+    seen:(a,b)=>String(b.last_seen||b.started_on||'').localeCompare(String(a.last_seen||a.started_on||'')),
+  };
+  list.sort(sorters[state.sort]||sorters.days);
 
   grid.innerHTML='';
   if(!list.length){ grid.innerHTML='<div class="empty">조건에 맞는 광고가 없어요.</div>'; }
@@ -252,16 +330,21 @@ document.querySelectorAll('#subtabs .subtab').forEach(tab=>{
   tab.onclick=()=>{ document.querySelectorAll('#subtabs .subtab').forEach(x=>x.classList.remove('active')); tab.classList.add('active'); state.dest=tab.dataset.dest; renderGrid(); };
 });
 document.getElementById('q').addEventListener('input', e=>{ state.q=e.target.value.trim(); renderGrid(); });
+const bind=(id,key)=>document.getElementById(id).addEventListener('change',e=>{ state[key]=e.target.value; renderGrid(); });
+bind('fConcern','concern'); bind('fCompany','company'); bind('fBrand','brand'); bind('fGrade','grade');
+bind('fLive','live'); bind('fFormat','format'); bind('fSort','sort');
+document.getElementById('fReach').addEventListener('click',e=>{ state.reach=!state.reach; e.target.classList.toggle('on',state.reach); renderGrid(); });
 
 async function load(){
   const conn=document.getElementById('connState');
-  if(window.__ADS__){ ADS=window.__ADS__; conn.textContent='● '+ADS.length.toLocaleString()+'개 (내장 데이터)'; conn.style.color='#16a34a'; renderChips(); renderGrid(); return; }
+  if(window.__ADS__){ ADS=window.__ADS__; deriveFields(ADS); conn.textContent='● '+ADS.length.toLocaleString()+'개 (내장 데이터)'; conn.style.color='#16a34a'; renderChips(); populateFilters(); renderGrid(); return; }
   try{
     const { data, error } = await db.from('ads').select('*, ad_assets(*)').order('days',{ascending:false});
     if(error) throw error;
     ADS = data||[];
+    deriveFields(ADS);
     conn.textContent='● 창고 연결됨 ('+ADS.length+'개)'; conn.style.color='#16a34a';
-    renderChips(); renderGrid();
+    renderChips(); populateFilters(); renderGrid();
   }catch(e){
     conn.textContent='● 연결 실패'; conn.style.color='#dc2626';
     grid.innerHTML='<div class="empty">창고 연결 실패: '+(e.message||e)+'<br>(로컬 파일은 네트워크가 막혀 있을 수 있어요. Aside/크롬에서 열어보세요.)</div>';
