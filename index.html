@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>소재 검색기</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+  :root{
+    --ink:#0f172a; --muted:#64748b; --line:#e2e8f0; --bg:#f8fafc;
+    --accent:#4f46e5; --accent-soft:#eef2ff; --green:#16a34a; --card:#ffffff;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:'Pretendard','Apple SD Gothic Neo','Malgun Gothic',system-ui,sans-serif;background:var(--bg);color:var(--ink);font-size:13px;-webkit-font-smoothing:antialiased}
+  header.top{position:sticky;top:0;z-index:20;background:#fff;border-bottom:1px solid var(--line);padding:12px 24px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+  .brand{display:flex;align-items:center;gap:9px;font-weight:800;font-size:16px}
+  .brand .mark{width:26px;height:26px;border-radius:7px;background:linear-gradient(135deg,var(--accent),#7c73ff);display:flex;align-items:center;justify-content:center;color:#fff;font-size:14px}
+  .brand small{font-weight:600;color:var(--muted);font-size:11px;margin-left:2px}
+  .h-right{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+  .pill{border:1px solid var(--line);background:#fff;border-radius:8px;padding:6px 11px;font-size:12px;color:#475569;cursor:pointer}
+  .pill.active{background:var(--ink);color:#fff;border-color:var(--ink);font-weight:700}
+  .date-in{border:1px solid var(--line);border-radius:8px;padding:6px 9px;font-size:12px;color:#334155}
+  .ghost{color:var(--muted);font-size:11px}
+  main{padding:18px 24px 48px;max-width:1680px;margin:0 auto}
+  .title-row{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:6px}
+  .title-row h1{font-size:22px;font-weight:800}
+  .title-row .sub{color:var(--muted);font-size:12px;margin-top:3px}
+  .subtabs{display:flex;gap:20px;border-bottom:1px solid var(--line);margin-top:14px}
+  .subtab{font-size:14px;color:var(--muted);padding:9px 2px;cursor:pointer;border-bottom:2px solid transparent;font-weight:600}
+  .subtab:hover{color:#334155}
+  .subtab.active{color:var(--ink);border-bottom-color:var(--ink);font-weight:800}
+  .subtab .q{display:inline-flex;align-items:center;justify-content:center;width:14px;height:14px;border-radius:50%;background:#e2e8f0;color:#64748b;font-size:9px;margin-left:5px;font-weight:700}
+  .chips{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0 6px}
+  .chip{display:flex;align-items:center;gap:6px;font-size:12px;background:#fff;border:1px solid var(--line);border-radius:999px;padding:6px 12px;cursor:pointer;color:#475569}
+  .chip:hover{border-color:#c7cdd6}
+  .chip.active{background:var(--accent);color:#fff;border-color:var(--accent);font-weight:700}
+  .chip .cnt{color:var(--muted);font-size:11px}
+  .chip.active .cnt{color:#d7d9ff}
+  .filters{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:14px 0 4px;padding:12px;background:#fff;border:1px solid var(--line);border-radius:12px}
+  .search{flex:0 0 240px;display:flex;align-items:center;gap:7px;border:1px solid var(--line);border-radius:9px;padding:8px 11px;background:#fff;color:var(--muted);font-size:12px}
+  .search input{border:none;outline:none;flex:1;font-size:12px;background:transparent}
+  .sel{border:1px solid var(--line);border-radius:9px;padding:8px 11px;background:#fff;font-size:12px;color:#334155;cursor:pointer}
+  .sel:hover{border-color:#c7cdd6}
+  .filters .right{margin-left:auto;display:flex;align-items:center;gap:12px}
+  .count{font-size:12px;color:var(--ink);font-weight:800}
+  .count span{color:var(--muted);font-weight:500}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(184px,1fr));gap:16px;margin-top:16px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden;cursor:pointer;transition:.13s;display:flex;flex-direction:column}
+  .card:hover{box-shadow:0 8px 24px rgba(15,23,42,.1);transform:translateY(-2px);border-color:#d7dbe3}
+  .thumb{position:relative;aspect-ratio:1/1;display:flex;align-items:center;justify-content:center;text-align:center;padding:16px;color:#fff;font-weight:800;font-size:15px;line-height:1.35;overflow:hidden;background-size:cover;background-position:center}
+  .thumb .cat{position:absolute;top:9px;right:9px;background:rgba(255,255,255,.94);color:#334155;font-size:10px;font-weight:700;border-radius:7px;padding:3px 8px}
+  .badge{position:absolute;top:9px;left:9px;background:#fff;color:var(--green);font-size:10px;font-weight:800;border-radius:7px;padding:3px 8px;display:flex;align-items:center;gap:4px}
+  .badge .g{width:6px;height:6px;border-radius:50%;background:var(--green)}
+  .c-body{padding:11px 12px 13px}
+  .c-brand{font-weight:800;font-size:13px}
+  .c-adv{color:var(--muted);font-size:11px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .c-rows{margin-top:10px;display:flex;flex-direction:column;gap:4px}
+  .c-row{display:flex;justify-content:space-between;font-size:11px;color:#64748b}
+  .c-row .k{color:#94a3b8}
+  .c-row .v{color:#334155;font-weight:600}
+  .c-row .live{color:var(--green);font-weight:800}
+  .note{margin-top:26px;padding:13px 15px;border-radius:12px;font-size:12px;line-height:1.65}
+  .note.ok{background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46}
+  .note.warn{background:#fff7ed;border:1px solid #fed7aa;color:#9a3412}
+  .empty{grid-column:1/-1;text-align:center;color:var(--muted);padding:40px}
+</style>
+</head>
+<body>
+  <header class="top">
+    <div class="brand"><span class="mark">🔎</span> 소재 검색기 <small>내 광고 라이브러리</small></div>
+    <div class="h-right">
+      <span class="date-in" id="connState">● 연결 확인 중…</span>
+    </div>
+  </header>
+
+  <main>
+    <div class="title-row">
+      <div>
+        <h1>미디어커머스 소재</h1>
+        <div class="sub">메타 광고 라이브러리에서 수집한 광고를 검색·탐색합니다. · <b id="src">내 Supabase 창고에서 불러옴</b></div>
+      </div>
+    </div>
+
+    <div class="subtabs" id="subtabs">
+      <div class="subtab active" data-dest="all">전체 소재</div>
+      <div class="subtab" data-dest="blog">파컨 소재 <span class="q" title="랜딩이 블로그(네이버 블로그 등)인 후기형 광고">?</span></div>
+    </div>
+
+    <div class="chips" id="chips"></div>
+
+    <div class="filters">
+      <div class="search">🔍 <input id="q" placeholder="브랜드·광고주·본문 검색"></div>
+      <div class="sel">모든 고민 ▾</div>
+      <div class="sel">형식: image ▾</div>
+      <div class="sel">살아있는 광고 ▾</div>
+      <div class="sel">오래 돌린 순 ▾</div>
+      <div class="right"><span class="count" id="count">—</span></div>
+    </div>
+
+    <div class="grid" id="grid"><div class="empty">불러오는 중…</div></div>
+
+    <div class="note ok" id="note">
+      ✅ <b>이 화면은 내 Supabase 창고(DB)에 실시간으로 연결돼 있어요.</b>
+      지금 광고는 메타 광고 라이브러리에서 수집한 <b>실제 데이터</b>예요. 수집기가 더 넣으면 <b>새로고침만 해도 여기 바로 나타나요.</b>
+    </div>
+  </main>
+
+<script>
+// ===== 내 Supabase 창고 연결 (공개 키) =====
+const SUPABASE_URL = 'https://vkjsmtbvlgxuffwgkqms.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_5cmMzfCAINVN6tk88X8ZIg_rzkwme96';
+const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+const GRADS=[['#f6d365','#fda085'],['#a1c4fd','#c2e9fb'],['#fbc2eb','#a6c1ee'],['#84fab0','#8fd3f4'],
+  ['#fccb90','#d57eeb'],['#e0c3fc','#8ec5fc'],['#f093fb','#f5576c'],['#5ee7df','#b490ca'],
+  ['#c79081','#dfa579'],['#30cfd0','#330867'],['#ff9a9e','#fecfef'],['#a8edea','#fed6e3']];
+
+const state = { cat:'전체', dest:'all', q:'' };
+let ADS = [];   // 창고에서 불러온 광고
+const grid = document.getElementById('grid');
+
+function assetUrl(a){
+  if(a.ad_assets && a.ad_assets.length){
+    const first = [...a.ad_assets].sort((x,y)=>(x.ord||0)-(y.ord||0))[0];
+    if(first && first.storage_path) return SUPABASE_URL+'/storage/v1/object/public/mc-assets/'+first.storage_path;
+  }
+  if(a.img_url && /^https?:\/\//.test(a.img_url)) return a.img_url;  // 임시: 메타 CDN 직접(만료 가능), 추후 버킷 저장으로 교체
+  return null;
+}
+function fmtDate(d){ return d ? String(d).slice(2).replace(/-/g,'-') : '—'; }
+
+function renderChips(){
+  const chips = document.getElementById('chips');
+  const counts = {};
+  ADS.forEach(a=>{ if(a.category) counts[a.category]=(counts[a.category]||0)+1; });
+  const cats = Object.keys(counts).sort((a,b)=>counts[b]-counts[a]);
+  chips.innerHTML='';
+  const mk=(label,cnt,active)=>{
+    const el=document.createElement('div');
+    el.className='chip'+(active?' active':'');
+    el.innerHTML=`<b>${label}</b>`+(cnt!=null?` <span class="cnt">${cnt}</span>`:'');
+    el.onclick=()=>{ state.cat=label; renderChips(); renderGrid(); };
+    return el;
+  };
+  chips.appendChild(mk('전체', ADS.length, state.cat==='전체'));
+  cats.forEach(c=> chips.appendChild(mk(c, counts[c], state.cat===c)) );
+}
+
+function renderGrid(){
+  let list = ADS.slice();
+  if(state.dest!=='all') list = list.filter(a=>a.dest_kind===state.dest);
+  if(state.cat!=='전체') list = list.filter(a=>a.category===state.cat);
+  if(state.q){ const q=state.q.toLowerCase(); list=list.filter(a=>((a.brand||'')+(a.company||'')+(a.title||'')).toLowerCase().includes(q)); }
+
+  grid.innerHTML='';
+  if(!list.length){ grid.innerHTML='<div class="empty">조건에 맞는 광고가 없어요.</div>'; }
+  list.forEach((a,i)=>{
+    const g=GRADS[i%GRADS.length];
+    const img=assetUrl(a);
+    const isBlog = a.dest_kind==='blog';
+    const el=document.createElement('div'); el.className='card';
+    el.innerHTML=`
+      <div class="thumb" style="background:linear-gradient(135deg,${g[0]},${g[1]})">
+        ${img?`<img src="${img}" referrerpolicy="no-referrer" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover" onerror="this.remove()">`:''}
+        ${a.live?'<span class="badge"><span class="g"></span>게재 중</span>':''}
+        ${a.category?`<span class="cat">${a.category}</span>`:''}
+        ${img?'':`<span>${(a.title||a.brand||'').slice(0,40)}</span>`}
+      </div>
+      <div class="c-body">
+        <div class="c-brand">${a.brand||'(브랜드 미상)'}</div>
+        <div class="c-adv">${a.company||''}</div>
+        <div class="c-rows">
+          <div class="c-row"><span class="k">게재</span><span><span class="live">${(a.days||0).toLocaleString()}일</span> · 시작 <span class="v">${fmtDate(a.started_on)}</span></span></div>
+          <div class="c-row"><span class="k">형식</span><span class="v">${a.creative_type||'image'}</span></div>
+          <div class="c-row"><span class="k">랜딩</span><span class="v">${isBlog?'📝 블로그':'🛒 쇼핑몰'}</span></div>
+        </div>
+      </div>`;
+    grid.appendChild(el);
+  });
+  const extra = state.dest==='blog' ? ' · 파컨=블로그형' : '';
+  document.getElementById('count').innerHTML = list.length.toLocaleString()+'개 <span>'+extra+'</span>';
+}
+
+document.querySelectorAll('#subtabs .subtab').forEach(tab=>{
+  tab.onclick=()=>{ document.querySelectorAll('#subtabs .subtab').forEach(x=>x.classList.remove('active')); tab.classList.add('active'); state.dest=tab.dataset.dest; renderGrid(); };
+});
+document.getElementById('q').addEventListener('input', e=>{ state.q=e.target.value.trim(); renderGrid(); });
+
+async function load(){
+  const conn=document.getElementById('connState');
+  if(window.__ADS__){ ADS=window.__ADS__; conn.textContent='● '+ADS.length.toLocaleString()+'개 (내장 데이터)'; conn.style.color='#16a34a'; renderChips(); renderGrid(); return; }
+  try{
+    const { data, error } = await db.from('ads').select('*, ad_assets(*)').order('days',{ascending:false});
+    if(error) throw error;
+    ADS = data||[];
+    conn.textContent='● 창고 연결됨 ('+ADS.length+'개)'; conn.style.color='#16a34a';
+    renderChips(); renderGrid();
+  }catch(e){
+    conn.textContent='● 연결 실패'; conn.style.color='#dc2626';
+    grid.innerHTML='<div class="empty">창고 연결 실패: '+(e.message||e)+'<br>(로컬 파일은 네트워크가 막혀 있을 수 있어요. Aside/크롬에서 열어보세요.)</div>';
+    const note=document.getElementById('note'); note.className='note warn';
+    note.innerHTML='⚠️ 창고에서 데이터를 못 불러왔어요. 인터넷이 되는 브라우저(Aside/크롬)에서 이 파일을 열면 정상 동작해요.';
+  }
+}
+load();
+</script>
+</body>
+</html>
