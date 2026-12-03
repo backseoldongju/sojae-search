@@ -539,7 +539,7 @@ async function load(){
   await loadRef();
   if(window.__ADS__){ ADS=window.__ADS__; deriveFields(ADS); conn.textContent='● '+ADS.length.toLocaleString()+'개 (내장 데이터)'; conn.style.color='#16a34a'; renderChips(); populateFilters(); renderAll(); return; }
   try{
-    const { data, error } = await db.from('ads').select('*, ad_assets(*)').order('days',{ascending:false});
+    const { data, error } = await db.from('ads').select('*, ad_assets(*)').order('days',{ascending:false}).range(0,49999);
     if(error) throw error;
     ADS = data||[];
     deriveFields(ADS);
