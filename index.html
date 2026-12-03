@@ -63,6 +63,25 @@
   .note.ok{background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46}
   .note.warn{background:#fff7ed;border:1px solid #fed7aa;color:#9a3412}
   .empty{grid-column:1/-1;text-align:center;color:var(--muted);padding:40px}
+  .vbadge{position:absolute;bottom:9px;right:9px;background:rgba(0,0,0,.62);color:#fff;font-size:10px;font-weight:700;border-radius:7px;padding:3px 7px;display:flex;align-items:center;gap:3px}
+  .modal-bg{position:fixed;inset:0;background:rgba(15,23,42,.55);display:none;align-items:center;justify-content:center;z-index:50;padding:20px}
+  .modal-bg.open{display:flex}
+  .modal{background:#fff;border-radius:16px;max-width:880px;width:100%;max-height:90vh;overflow:auto;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+  .m-media{background:#0b1220;display:flex;align-items:center;justify-content:center;min-height:380px;position:relative}
+  .m-media img{width:100%;height:100%;object-fit:contain;max-height:90vh}
+  .m-info{padding:20px 22px;position:relative}
+  .m-close{position:absolute;top:10px;right:12px;font-size:22px;color:#94a3b8;cursor:pointer;background:none;border:none;line-height:1}
+  .m-title{font-size:18px;font-weight:800;padding-right:24px}
+  .m-sub{color:var(--muted);font-size:12px;margin:3px 0 14px}
+  .m-rows{display:flex;flex-direction:column;gap:9px;font-size:13px}
+  .m-row{display:flex;gap:10px}
+  .m-row .mk{width:84px;color:#94a3b8;flex:0 0 84px}
+  .m-row .mv{color:#334155;font-weight:600;word-break:break-all}
+  .m-body{margin:14px 0;font-size:13px;line-height:1.6;color:#334155;white-space:pre-wrap;max-height:150px;overflow:auto}
+  .m-btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}
+  .m-btn{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--line);border-radius:9px;padding:8px 12px;font-size:12px;color:#334155;text-decoration:none;cursor:pointer;background:#fff}
+  .m-btn.primary{background:var(--accent);color:#fff;border-color:var(--accent)}
+  @media(max-width:680px){ .modal{grid-template-columns:1fr} .m-media{min-height:260px} }
 </style>
 </head>
 <body>
@@ -105,6 +124,10 @@
     </div>
   </main>
 
+  <div class="modal-bg" id="modalBg">
+    <div class="modal" id="modal"></div>
+  </div>
+
 <script>
 // ===== 내 Supabase 창고 연결 (공개 키) =====
 const SUPABASE_URL = 'https://vkjsmtbvlgxuffwgkqms.supabase.co';
@@ -129,11 +152,13 @@ function assetUrl(a){
 }
 function fmtDate(d){ return d ? String(d).slice(2).replace(/-/g,'-') : '—'; }
 
+const CAT_ORDER=['미분류','건기식','스킨케어','패션','식품','바디케어','건강용품','리빙','헤어','반려동물','기타','구강케어','비대상','뷰티디바이스','가구','생활가전','주얼리'];
 function renderChips(){
   const chips = document.getElementById('chips');
   const counts = {};
-  ADS.forEach(a=>{ if(a.category) counts[a.category]=(counts[a.category]||0)+1; });
-  const cats = Object.keys(counts).sort((a,b)=>counts[b]-counts[a]);
+  ADS.forEach(a=>{ const c=a.category||'미분류'; counts[c]=(counts[c]||0)+1; });
+  const ordered=CAT_ORDER.filter(c=>counts[c]);
+  Object.keys(counts).forEach(c=>{ if(!ordered.includes(c)) ordered.push(c); });
   chips.innerHTML='';
   const mk=(label,cnt,active)=>{
     const el=document.createElement('div');
@@ -143,13 +168,13 @@ function renderChips(){
     return el;
   };
   chips.appendChild(mk('전체', ADS.length, state.cat==='전체'));
-  cats.forEach(c=> chips.appendChild(mk(c, counts[c], state.cat===c)) );
+  ordered.forEach(c=> chips.appendChild(mk(c, counts[c], state.cat===c)) );
 }
 
 function renderGrid(){
   let list = ADS.slice();
   if(state.dest!=='all') list = list.filter(a=>a.dest_kind===state.dest);
-  if(state.cat!=='전체') list = list.filter(a=>a.category===state.cat);
+  if(state.cat!=='전체') list = list.filter(a=>(a.category||'미분류')===state.cat);
   if(state.q){ const q=state.q.toLowerCase(); list=list.filter(a=>((a.brand||'')+(a.company||'')+(a.title||'')).toLowerCase().includes(q)); }
 
   grid.innerHTML='';
@@ -158,12 +183,14 @@ function renderGrid(){
     const g=GRADS[i%GRADS.length];
     const img=assetUrl(a);
     const isBlog = a.dest_kind==='blog';
-    const el=document.createElement('div'); el.className='card';
+    const isVideo = a.creative_type==='video';
+    const el=document.createElement('div'); el.className='card'; el.onclick=()=>openModal(a);
     el.innerHTML=`
       <div class="thumb" style="background:linear-gradient(135deg,${g[0]},${g[1]})">
         ${img?`<img src="${img}" referrerpolicy="no-referrer" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover" onerror="this.remove()">`:''}
         ${a.live?'<span class="badge"><span class="g"></span>게재 중</span>':''}
         ${a.category?`<span class="cat">${a.category}</span>`:''}
+        ${isVideo?'<span class="vbadge">▶ 영상</span>':''}
         ${img?'':`<span>${(a.title||a.brand||'').slice(0,40)}</span>`}
       </div>
       <div class="c-body">
@@ -180,6 +207,46 @@ function renderGrid(){
   const extra = state.dest==='blog' ? ' · 파컨=블로그형' : '';
   document.getElementById('count').innerHTML = list.length.toLocaleString()+'개 <span>'+extra+'</span>';
 }
+
+function openModal(a){
+  const img=assetUrl(a);
+  const isVideo=a.creative_type==='video';
+  const meta=`https://www.facebook.com/ads/library/?id=${a.library_id}`;
+  const dest=a.dest_url?('http://'+String(a.dest_url).toLowerCase()):null;
+  const cat=(a.category||'미분류');
+  const land=a.dest_kind==='blog'?'파컨 · 블로그':'쇼핑몰';
+  const esc=s=>String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;');
+  const m=document.getElementById('modal');
+  m.innerHTML=`
+    <div class="m-media">
+      ${img?`<img src="${img}" referrerpolicy="no-referrer">`:'<div style="color:#64748b;font-size:13px">이미지 없음</div>'}
+      ${isVideo?'<span class="vbadge">▶ 영상</span>':''}
+    </div>
+    <div class="m-info">
+      <button class="m-close" onclick="closeModal()">×</button>
+      <div class="m-title">${esc(a.brand)||'(브랜드 미상)'}</div>
+      <div class="m-sub">${a.live?'게재 중':'게재 종료'}</div>
+      <div class="m-rows">
+        <div class="m-row"><span class="mk">분류</span><span class="mv">${cat}</span></div>
+        <div class="m-row"><span class="mk">게재</span><span class="mv">${(a.days||0).toLocaleString()}일</span></div>
+        <div class="m-row"><span class="mk">시작</span><span class="mv">${a.started_on||'—'}</span></div>
+        <div class="m-row"><span class="mk">형식</span><span class="mv">${a.creative_type||'image'}</span></div>
+        <div class="m-row"><span class="mk">도착지</span><span class="mv">${land}${a.dest_url?' · '+String(a.dest_url).toLowerCase():''}</span></div>
+        <div class="m-row"><span class="mk">라이브러리ID</span><span class="mv">${a.library_id}</span></div>
+      </div>
+      <div class="m-body">${esc(a.body)||'(본문 없음)'}</div>
+      <div class="m-btns">
+        <a class="m-btn primary" href="${meta}" target="_blank" rel="noopener">메타 광고 라이브러리 ↗</a>
+        ${dest?`<a class="m-btn" href="${dest}" target="_blank" rel="noopener">도착 페이지 ↗</a>`:''}
+        ${isVideo?`<a class="m-btn" href="${meta}" target="_blank" rel="noopener">▶ 메타에서 영상 보기</a>`:''}
+        ${img?`<a class="m-btn" href="${img}" target="_blank" rel="noopener" download>파일 받기 ↓</a>`:''}
+      </div>
+    </div>`;
+  document.getElementById('modalBg').classList.add('open');
+}
+function closeModal(){ document.getElementById('modalBg').classList.remove('open'); }
+document.getElementById('modalBg').addEventListener('click',e=>{ if(e.target.id==='modalBg') closeModal(); });
+document.addEventListener('keydown',e=>{ if(e.key==='Escape') closeModal(); });
 
 document.querySelectorAll('#subtabs .subtab').forEach(tab=>{
   tab.onclick=()=>{ document.querySelectorAll('#subtabs .subtab').forEach(x=>x.classList.remove('active')); tab.classList.add('active'); state.dest=tab.dataset.dest; renderGrid(); };
