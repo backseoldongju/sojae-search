@@ -85,6 +85,29 @@
   .m-btn{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--line);border-radius:9px;padding:8px 12px;font-size:12px;color:#334155;text-decoration:none;cursor:pointer;background:#fff}
   .m-btn.primary{background:var(--accent);color:#fff;border-color:var(--accent)}
   @media(max-width:680px){ .modal{grid-template-columns:1fr} .m-media{min-height:260px} }
+  .toggle.short.on{background:#b45309;border-color:#b45309}
+  .sbadge{position:absolute;bottom:9px;left:9px;background:#b45309;color:#fff;font-size:10px;font-weight:800;border-radius:7px;padding:3px 7px}
+  .pp{margin-top:14px;background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+  .pp-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}
+  .pp-head b{font-size:13px}
+  .pp-head .ghost{font-size:11px}
+  .ptable{width:100%;border-collapse:collapse;font-size:12px}
+  .ptable th{text-align:left;color:#94a3b8;font-weight:600;padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap;position:sticky;top:0;background:#fff}
+  .ptable td{padding:7px 8px;border-bottom:1px solid #f1f5f9;vertical-align:top}
+  .ptable tr:hover td{background:#f8fafc}
+  .ptable .pn{font-weight:700;color:var(--ink)}
+  .ptable .num{text-align:right;font-variant-numeric:tabular-nums}
+  .ptable a{color:var(--accent);text-decoration:none;font-weight:600;white-space:nowrap}
+  .ptable .lk{cursor:pointer;color:#334155;border-bottom:1px dashed #cbd5e1}
+  .ptable .lk:hover{color:var(--accent)}
+  .tag{display:inline-block;font-size:10px;border-radius:6px;padding:2px 6px;background:#f1f5f9;color:#475569;margin:1px 3px 1px 0}
+  .tag.warn{background:#fef3c7;color:#92400e;font-weight:700}
+  .tag.src{background:var(--accent-soft);color:var(--accent)}
+  .pwrap{max-height:340px;overflow:auto}
+  .pwrap.full{max-height:none}
+  .more{margin-top:8px;text-align:center}
+  .more button{border:1px solid var(--line);background:#fff;border-radius:8px;padding:6px 14px;font-size:12px;cursor:pointer;color:#475569}
+  @media(max-width:680px){ header.top,main{padding-left:16px;padding-right:16px} .search{flex:1 1 100%} .pwrap{overflow-x:auto} }
 </style>
 </head>
 <body>
@@ -106,12 +129,13 @@
     <div class="subtabs" id="subtabs">
       <div class="subtab active" data-dest="all">전체 소재</div>
       <div class="subtab" data-dest="blog">파컨 소재 <span class="q" title="랜딩이 블로그(네이버 블로그 등)인 후기형 광고">?</span></div>
+      <div class="subtab" data-view="pages">법인·브랜드·페이지 <span class="q" title="엑셀(법인-브랜드-광고계정 목록 + AD REF)에서 불러온 광고주 목록">?</span></div>
     </div>
 
     <div class="chips" id="chips"></div>
 
     <div class="filters">
-      <div class="search">🔍 <input id="q" placeholder="페이지·브랜드·본문 검색"></div>
+      <div class="search">🔍 <input id="q" placeholder="법인·브랜드·페이지·링크·본문 검색"></div>
       <select class="sel" id="fConcern"><option value="">모든 고민</option></select>
       <select class="sel" id="fCompany"><option value="">모든 법인</option></select>
       <select class="sel" id="fBrand"><option value="">모든 브랜드</option></select>
@@ -129,8 +153,11 @@
         <option value="seen">최근 본 순</option>
       </select>
       <div class="toggle" id="fReach">100만 미만 빼기</div>
+      <div class="toggle short" id="fShort" title="tinyurl.com · vo.la · bit.ly 로 랜딩을 숨긴 광고·광고주만 보기 (다른 목록에서는 그대로 보임)">🔗 숨김 URL만</div>
       <div class="right"><span class="count" id="count">—</span></div>
     </div>
+
+    <div class="pp" id="pagePanel" style="display:none"></div>
 
     <div class="grid" id="grid"><div class="empty">불러오는 중…</div></div>
 
@@ -154,10 +181,65 @@ const GRADS=[['#f6d365','#fda085'],['#a1c4fd','#c2e9fb'],['#fbc2eb','#a6c1ee'],[
   ['#fccb90','#d57eeb'],['#e0c3fc','#8ec5fc'],['#f093fb','#f5576c'],['#5ee7df','#b490ca'],
   ['#c79081','#dfa579'],['#30cfd0','#330867'],['#ff9a9e','#fecfef'],['#a8edea','#fed6e3']];
 
-const state = { cat:'전체', dest:'all', q:'',
-  concern:'', company:'', brand:'', grade:'', live:'all', format:'', sort:'days', reach:false };
+const state = { cat:'전체', dest:'all', view:'ads', q:'',
+  concern:'', company:'', brand:'', grade:'', live:'all', format:'', sort:'days', reach:false, short:false, limit:50 };
 let ADS = [];   // 창고에서 불러온 광고
+let REF = { pages:[], refs:[] };  // ref.json: 법인·브랜드·페이지 마스터 (엑셀 2개)
+let ROWS = [];  // 화면용으로 합친 광고주 행
 const grid = document.getElementById('grid');
+const esc = s=>String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+
+// ===== 숨김 URL (단축 링크로 랜딩을 가리는 경우) =====
+const SHORT_RE = /(^|[^a-z0-9])(tinyurl\.com|vo\.la|bit\.ly)(\/|$|[^a-z0-9.])/i;
+// l.facebook.com/l.php?u=https%3A%2F%2Fbit.ly... 처럼 인코딩된 링크도 풀어서 확인
+const isShort = s => { s=String(s||''); if(SHORT_RE.test(s)) return true; try{ return SHORT_RE.test(decodeURIComponent(s)); }catch(e){ return false; } };
+function adText(a){ return [a.dest_url,a.final_url,a.title,a.body].join(' '); }
+function adIsShort(a){ return isShort(adText(a)); }
+function rowIsShort(r){ return isShort(r.domain) || isShort(r.site) || (r.links||[]).some(l=>isShort(l.url)||isShort(l.text)); }
+
+// 법인/브랜드 이름 비교용: 띄어쓰기·(주)·주식회사 차이 무시
+const norm = s => String(s||'').toLowerCase().replace(/\(주\)|㈜|주식회사|\(유\)|유한회사|co\.?,?\s*ltd\.?|inc\.?/g,'').replace(/[\s()\[\]·.,'"-]/g,'');
+
+function buildRows(){
+  ROWS = [];
+  REF.pages.forEach(p=>ROWS.push({ kind:'page', company:p.company, brand:p.brand, category:p.category, page_name:p.page_name,
+    page_id:p.page_id, live_ads:p.live_ads, video_ads:p.video_ads, domain:p.domain, lib_url:p.lib_url, links:[], fields:{}, sheet:'법인-브랜드 목록' }));
+  const byId = {}; REF.pages.forEach(p=>{ if(p.page_id) byId[p.page_id]=p; });
+  REF.refs.forEach(r=>{
+    const names = (r.page_names||[]).slice();
+    (r.page_ids||[]).forEach(id=>{ if(byId[id] && !names.includes(byId[id].page_name)) names.push(byId[id].page_name); });
+    ROWS.push({ kind:'ref', company:r.company, brand:r.brand, category:'', page_name:names.join(', '), page_id:(r.page_ids||[]).join(', '),
+      domain:'', site:r.site, links:r.links||[], fields:r.fields||{}, sheet:'AD REF · '+r.sheet });
+  });
+  ROWS.forEach(r=>{
+    r._nc=norm(r.company); r._nb=norm(r.brand);
+    r._txt=[r.company,r.brand,r.page_name,r.page_id,r.domain,r.site,r.category,r.sheet,
+      ...(r.links||[]).map(l=>l.url+' '+l.text), ...Object.values(r.fields||{})].join(' ').toLowerCase();
+    r._short=rowIsShort(r);
+  });
+}
+// 선택한 법인/브랜드에 속한 메타 페이지 ID·이름 모음 → 광고 필터에 사용
+const _keyCache={};
+function refKeys(field, val){
+  const ck=field+'|'+val; if(_keyCache[ck]) return _keyCache[ck];
+  const n=norm(val), ids=new Set(), names=new Set();
+  _keyCache[ck]={ids,names};
+  ROWS.forEach(r=>{ if((field==='company'?r._nc:r._nb)===n){
+    String(r.page_id||'').split(', ').forEach(x=>x&&ids.add(x));
+    String(r.page_name||'').split(', ').forEach(x=>x&&names.add(norm(x)));
+    if(field==='company' && r.brand) names.add(norm(r.brand));
+  }});
+  return {ids,names};
+}
+function adMatches(a, field, val){
+  const n=norm(val);
+  if(norm(a[field])===n) return true;
+  const k=refKeys(field,val);
+  if(a.page_id && k.ids.has(String(a.page_id))) return true;
+  if(a.page_name && k.names.has(norm(a.page_name))) return true;
+  if(a.brand && k.names.has(norm(a.brand))) return true;
+  return false;
+}
 
 function assetUrl(a){
   if(a.ad_assets && a.ad_assets.length){
@@ -214,10 +296,24 @@ function fillSelect(id, field, allLabel, withCount){
   sel.innerHTML=html;
   if([...sel.options].some(o=>o.value===prev)) sel.value=prev;
 }
+// 법인·브랜드: 수집된 광고 + 엑셀 목록을 합쳐서 보여줌 (괄호 = 수집된 광고 수 / 페이지 수)
+function fillRefSelect(id, field, allLabel){
+  const sel=document.getElementById(id); if(!sel) return;
+  const prev=sel.value, m={};
+  const key=v=>norm(v);
+  ROWS.forEach(r=>{ const v=r[field]; if(!v) return; const k=key(v); if(!m[k]) m[k]={label:v,ads:0,pages:0}; if(r.kind==='page') m[k].pages++; });
+  ADS.forEach(a=>{ const v=a[field]; if(!v) return; const k=key(v); if(!m[k]) m[k]={label:v,ads:0,pages:0}; m[k].ads++; });
+  const vals=Object.values(m).sort((x,y)=>y.ads-x.ads || y.pages-x.pages || x.label.localeCompare(y.label,'ko'));
+  let html=`<option value="">${allLabel} (${vals.length.toLocaleString()})</option>`;
+  vals.forEach(v=>{ const tail=[v.ads?`광고 ${v.ads}`:'', v.pages?`페이지 ${v.pages}`:''].filter(Boolean).join(' · ');
+    html+=`<option value="${esc(v.label)}">${esc(v.label)}${tail?` (${tail})`:''}</option>`; });
+  sel.innerHTML=html;
+  if([...sel.options].some(o=>o.value===prev)) sel.value=prev;
+}
 function populateFilters(){
   fillSelect('fConcern','concern','모든 고민',false);
-  fillSelect('fCompany','company','모든 법인',true);
-  fillSelect('fBrand','brand','모든 브랜드',true);
+  fillRefSelect('fCompany','company','모든 법인');
+  fillRefSelect('fBrand','brand','모든 브랜드');
   fillSelect('fGrade','grade','모든 편집',false);
   // 형식: 영상+이미지(전체) + 실제 존재하는 형식들
   const fmt=document.getElementById('fFormat'); const fprev=fmt.value;
@@ -226,11 +322,80 @@ function populateFilters(){
   Object.keys(fc).sort().forEach(v=>{ fh+=`<option value="${v}">${v} (${fc[v]})</option>`; });
   fmt.innerHTML=fh; if([...fmt.options].some(o=>o.value===fprev)) fmt.value=fprev;
   // 법인/고민/편집 데이터가 아직 없으면 그 칸은 비활성(회색)으로 — 스크랩되면 자동 활성
-  [['fConcern','concern'],['fCompany','company'],['fGrade','grade']].forEach(([id,f])=>{
+  [['fConcern','concern'],['fGrade','grade']].forEach(([id,f])=>{
     const has=ADS.some(a=>a[f]!=null&&a[f]!=='');
     const el=document.getElementById(id);
     el.disabled=!has; el.style.opacity=has?'1':'.5'; el.title=has?'':'아직 수집된 값이 없어요. 스크랩되면 자동으로 채워집니다.';
   });
+}
+
+// ===== 법인·브랜드·페이지 패널 =====
+function filteredRows(){
+  let rows=ROWS;
+  if(state.company){ const n=norm(state.company); rows=rows.filter(r=>r._nc===n); }
+  if(state.brand){ const n=norm(state.brand); rows=rows.filter(r=>r._nb===n); }
+  if(state.short) rows=rows.filter(r=>r._short);
+  if(state.q){ const q=state.q.toLowerCase(); rows=rows.filter(r=>r._txt.includes(q)); }
+  return rows;
+}
+function renderPanel(){
+  const el=document.getElementById('pagePanel');
+  const full=state.view==='pages';
+  const active=full || state.company || state.brand || state.q || state.short;
+  if(!active || !ROWS.length){ el.style.display='none'; return; }
+  const rows=filteredRows();
+  const pages=rows.filter(r=>r.kind==='page');
+  const uniqPages=new Set(pages.map(r=>r.page_id)).size;
+  const what=[state.company&&`법인 “${esc(state.company)}”`, state.brand&&`브랜드 “${esc(state.brand)}”`, state.q&&`검색 “${esc(state.q)}”`, state.short&&'숨김 URL'].filter(Boolean).join(' · ')||'전체';
+  const shown=rows.slice(0,state.limit);
+  let h=`<div class="pp-head"><div><b>메타 페이지명</b> <span class="ghost">${what} → 페이지 ${uniqPages.toLocaleString()}개 · AD REF ${(rows.length-pages.length).toLocaleString()}건</span></div>
+    <span class="ghost">페이지명을 누르면 그 이름으로 광고를 검색해요</span></div>`;
+  if(!rows.length){ el.innerHTML=h+'<div class="ghost" style="padding:8px 0">엑셀 목록에 일치하는 법인·브랜드·페이지가 없어요.</div>'; el.style.display='block'; return; }
+  h+=`<div class="pwrap${full?' full':''}"><table class="ptable"><thead><tr>
+      <th>페이지명</th><th>브랜드</th><th>법인</th><th>카테고리</th><th class="num">라이브</th><th class="num">영상</th><th>랜딩·링크</th><th>메모</th><th>출처</th><th></th></tr></thead><tbody>`;
+  shown.forEach(r=>{
+    const names=String(r.page_name||'').split(', ').filter(Boolean);
+    const nameHtml=names.length?names.map(n=>`<span class="lk" data-q="${esc(n)}">${esc(n)}</span>`).join('<br>'):'<span class="ghost">—</span>';
+    const links=(r.links||[]).filter(l=>!/facebook\.com\/ads\/library/.test(l.url));
+    const libs=(r.links||[]).filter(l=>/facebook\.com\/ads\/library/.test(l.url));
+    const lib=r.lib_url||(libs[0]&&libs[0].url);
+    const land=[r.domain?`<span class="tag${isShort(r.domain)?' warn':''}">${esc(r.domain)}</span>`:'',
+      ...links.slice(0,4).map(l=>`<a href="${esc(l.url)}" target="_blank" rel="noopener" class="tag${isShort(l.url)?' warn':''}">${esc(l.label)}${isShort(l.url)?' · 숨김':''} ↗</a>`)].join('');
+    const memo=Object.entries(r.fields||{}).map(([k,v])=>`<span class="tag">${esc(k)}: ${esc(v)}</span>`).join('');
+    h+=`<tr>
+      <td class="pn">${nameHtml}</td>
+      <td><span class="lk" data-brand="${esc(r.brand)}">${esc(r.brand)||'—'}</span></td>
+      <td><span class="lk" data-company="${esc(r.company)}">${esc(r.company)||'—'}</span></td>
+      <td>${esc(r.category)}</td>
+      <td class="num">${r.kind==='page'?(r.live_ads||0).toLocaleString():''}</td>
+      <td class="num">${r.kind==='page'?(r.video_ads||0).toLocaleString():''}</td>
+      <td>${land}${r._short?'<span class="tag warn">숨김 URL</span>':''}</td>
+      <td>${memo}</td>
+      <td><span class="tag src">${esc(r.sheet)}</span></td>
+      <td>${lib?`<a href="${esc(lib)}" target="_blank" rel="noopener">광고 라이브러리 ↗</a>`:''}${libs.length>1?libs.slice(1,5).map((l,i)=>` <a href="${esc(l.url)}" target="_blank" rel="noopener">${i+2}↗</a>`).join(''):''}</td>
+    </tr>`;
+  });
+  h+='</tbody></table></div>';
+  if(rows.length>shown.length) h+=`<div class="more"><button id="moreBtn">더 보기 (${(rows.length-shown.length).toLocaleString()}개 남음)</button></div>`;
+  el.innerHTML=h; el.style.display='block';
+  el.querySelectorAll('.lk').forEach(s=>s.onclick=()=>{
+    if(s.dataset.q!=null){ setSearch(s.dataset.q); }
+    else if(s.dataset.brand){ setSelect('fBrand','brand',s.dataset.brand); }
+    else if(s.dataset.company){ setSelect('fCompany','company',s.dataset.company); }
+  });
+  const mb=document.getElementById('moreBtn'); if(mb) mb.onclick=()=>{ state.limit+=200; renderPanel(); };
+}
+function setSearch(v){ const i=document.getElementById('q'); i.value=v; state.q=v; state.limit=50; renderAll(); }
+function setSelect(id,key,v){ const s=document.getElementById(id); if(![...s.options].some(o=>o.value===v)){ const o=document.createElement('option'); o.value=v; o.textContent=v; s.appendChild(o);} s.value=v; state[key]=v; state.limit=50; renderAll(); }
+function renderAll(){
+  const pagesView=state.view==='pages';
+  document.getElementById('chips').style.display=pagesView?'none':'';
+  grid.style.display=pagesView?'none':'';
+  renderPanel();
+  if(!pagesView) renderGrid(); else {
+    const n=filteredRows().length;
+    document.getElementById('count').innerHTML=n.toLocaleString()+'개 <span>· 광고주 목록</span>';
+  }
 }
 
 function renderGrid(){
@@ -238,14 +403,23 @@ function renderGrid(){
   if(state.dest!=='all') list = list.filter(a=>a.dest_kind===state.dest);
   if(state.cat!=='전체') list = list.filter(a=>(a.category||'미분류')===state.cat);
   if(state.concern) list = list.filter(a=>a.concern===state.concern);
-  if(state.company) list = list.filter(a=>a.company===state.company);
-  if(state.brand)   list = list.filter(a=>a.brand===state.brand);
+  if(state.company) list = list.filter(a=>adMatches(a,'company',state.company));
+  if(state.brand)   list = list.filter(a=>adMatches(a,'brand',state.brand));
+  if(state.short)   list = list.filter(adIsShort);
   if(state.grade)   list = list.filter(a=>a.grade===state.grade);
   if(state.format)  list = list.filter(a=>(a.creative_type||'image')===state.format);
   if(state.live==='live')  list = list.filter(a=>!!a.live);
   if(state.live==='ended') list = list.filter(a=>!a.live);
   if(state.reach)   list = list.filter(a=>Number(a.reach)>=1000000);
-  if(state.q){ const q=state.q.toLowerCase(); list=list.filter(a=>((a.brand||'')+(a.company||'')+(a.title||'')+(a.body||'')).toLowerCase().includes(q)); }
+  if(state.q){
+    const q=state.q.toLowerCase();
+    // 검색어가 엑셀의 법인·브랜드·페이지와 맞으면, 그 페이지들의 광고도 함께 보여줌
+    const hit=ROWS.filter(r=>r._txt.includes(q));
+    const ids=new Set(), names=new Set();
+    hit.forEach(r=>{ String(r.page_id||'').split(', ').forEach(x=>x&&ids.add(x)); String(r.page_name||'').split(', ').forEach(x=>x&&names.add(norm(x))); });
+    list=list.filter(a=>[a.brand,a.company,a.page_name,a.page_id,a.library_id,a.title,a.body,a.dest_url,a.final_url].join(' ').toLowerCase().includes(q)
+      || (a.page_id&&ids.has(String(a.page_id))) || names.has(norm(a.page_name)) || names.has(norm(a.brand)));
+  }
   // 정렬
   const sorters={
     days:(a,b)=>(b.days||0)-(a.days||0),
@@ -269,11 +443,12 @@ function renderGrid(){
         ${a.live?'<span class="badge"><span class="g"></span>게재 중</span>':''}
         ${a.category?`<span class="cat">${a.category}</span>`:''}
         ${isVideo?'<span class="vbadge">▶ 영상</span>':''}
-        ${img?'':`<span>${(a.title||a.brand||'').slice(0,40)}</span>`}
+        ${adIsShort(a)?'<span class="sbadge">🔗 숨김 URL</span>':''}
+        ${img?'':`<span>${esc((a.title||a.brand||'').slice(0,40))}</span>`}
       </div>
       <div class="c-body">
-        <div class="c-brand">${a.brand||'(브랜드 미상)'}</div>
-        <div class="c-adv">${a.company||''}</div>
+        <div class="c-brand">${esc(a.brand)||'(브랜드 미상)'}</div>
+        <div class="c-adv">${esc(a.company||companyOf(a))}</div>
         <div class="c-rows">
           <div class="c-row"><span class="k">게재</span><span><span class="live">${(a.days||0).toLocaleString()}일</span> · 시작 <span class="v">${fmtDate(a.started_on)}</span></span></div>
           <div class="c-row"><span class="k">형식</span><span class="v">${a.creative_type||'image'}</span></div>
@@ -293,7 +468,7 @@ function openModal(a){
   const dest=a.dest_url?('http://'+String(a.dest_url).toLowerCase()):null;
   const cat=(a.category||'미분류');
   const land=a.dest_kind==='blog'?'파컨 · 블로그':'쇼핑몰';
-  const esc=s=>String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;');
+  const co=a.company||companyOf(a);
   const m=document.getElementById('modal');
   m.innerHTML=`
     <div class="m-media">
@@ -305,6 +480,9 @@ function openModal(a){
       <div class="m-title">${esc(a.brand)||'(브랜드 미상)'}</div>
       <div class="m-sub">${a.live?'게재 중':'게재 종료'}</div>
       <div class="m-rows">
+        ${co?`<div class="m-row"><span class="mk">법인</span><span class="mv">${esc(co)}</span></div>`:''}
+        ${a.page_name?`<div class="m-row"><span class="mk">페이지명</span><span class="mv">${esc(a.page_name)}</span></div>`:''}
+        ${adIsShort(a)?`<div class="m-row"><span class="mk">숨김 URL</span><span class="mv" style="color:#b45309">🔗 단축 링크로 랜딩을 가린 광고</span></div>`:''}
         <div class="m-row"><span class="mk">분류</span><span class="mv">${cat}</span></div>
         <div class="m-row"><span class="mk">게재</span><span class="mv">${(a.days||0).toLocaleString()}일</span></div>
         <div class="m-row"><span class="mk">시작</span><span class="mv">${a.started_on||'—'}</span></div>
@@ -326,26 +504,46 @@ function closeModal(){ document.getElementById('modalBg').classList.remove('open
 document.getElementById('modalBg').addEventListener('click',e=>{ if(e.target.id==='modalBg') closeModal(); });
 document.addEventListener('keydown',e=>{ if(e.key==='Escape') closeModal(); });
 
+// 광고의 페이지 ID/이름으로 엑셀 목록에서 법인 찾아주기
+let _coById=null, _coByName=null;
+function companyOf(a){
+  if(!ROWS.length) return '';
+  if(!_coById){ _coById={}; _coByName={}; ROWS.forEach(r=>{ if(r.kind!=='page') return; if(r.page_id) _coById[r.page_id]=r.company; const k=norm(r.page_name); if(k&&!_coByName[k]) _coByName[k]=r.company; }); }
+  return (a.page_id&&_coById[String(a.page_id)]) || _coByName[norm(a.page_name||a.brand)] || '';
+}
+
 document.querySelectorAll('#subtabs .subtab').forEach(tab=>{
-  tab.onclick=()=>{ document.querySelectorAll('#subtabs .subtab').forEach(x=>x.classList.remove('active')); tab.classList.add('active'); state.dest=tab.dataset.dest; renderGrid(); };
+  tab.onclick=()=>{ document.querySelectorAll('#subtabs .subtab').forEach(x=>x.classList.remove('active')); tab.classList.add('active');
+    if(tab.dataset.view==='pages'){ state.view='pages'; } else { state.view='ads'; state.dest=tab.dataset.dest; }
+    state.limit=50; renderAll(); };
 });
-document.getElementById('q').addEventListener('input', e=>{ state.q=e.target.value.trim(); renderGrid(); });
-const bind=(id,key)=>document.getElementById(id).addEventListener('change',e=>{ state[key]=e.target.value; renderGrid(); });
+let qTimer; document.getElementById('q').addEventListener('input', e=>{ clearTimeout(qTimer); qTimer=setTimeout(()=>{ state.q=e.target.value.trim(); state.limit=50; renderAll(); },200); });
+const bind=(id,key)=>document.getElementById(id).addEventListener('change',e=>{ state[key]=e.target.value; state.limit=50; renderAll(); });
 bind('fConcern','concern'); bind('fCompany','company'); bind('fBrand','brand'); bind('fGrade','grade');
 bind('fLive','live'); bind('fFormat','format'); bind('fSort','sort');
-document.getElementById('fReach').addEventListener('click',e=>{ state.reach=!state.reach; e.target.classList.toggle('on',state.reach); renderGrid(); });
+document.getElementById('fReach').addEventListener('click',e=>{ state.reach=!state.reach; e.target.classList.toggle('on',state.reach); renderAll(); });
+document.getElementById('fShort').addEventListener('click',e=>{ state.short=!state.short; e.currentTarget.classList.toggle('on',state.short); state.limit=50; renderAll(); });
+
+async function loadRef(){
+  try{
+    const r=await fetch('ref.json',{cache:'no-cache'}); if(!r.ok) throw new Error(r.status);
+    REF=await r.json(); buildRows();
+  }catch(e){ console.warn('ref.json 못 불러옴', e); }
+}
 
 async function load(){
   const conn=document.getElementById('connState');
-  if(window.__ADS__){ ADS=window.__ADS__; deriveFields(ADS); conn.textContent='● '+ADS.length.toLocaleString()+'개 (내장 데이터)'; conn.style.color='#16a34a'; renderChips(); populateFilters(); renderGrid(); return; }
+  await loadRef();
+  if(window.__ADS__){ ADS=window.__ADS__; deriveFields(ADS); conn.textContent='● '+ADS.length.toLocaleString()+'개 (내장 데이터)'; conn.style.color='#16a34a'; renderChips(); populateFilters(); renderAll(); return; }
   try{
     const { data, error } = await db.from('ads').select('*, ad_assets(*)').order('days',{ascending:false});
     if(error) throw error;
     ADS = data||[];
     deriveFields(ADS);
-    conn.textContent='● 창고 연결됨 ('+ADS.length+'개)'; conn.style.color='#16a34a';
-    renderChips(); populateFilters(); renderGrid();
+    conn.textContent='● 창고 연결됨 ('+ADS.length+'개)'+(ROWS.length?` · 광고주 ${REF.pages.length.toLocaleString()}페이지`:''); conn.style.color='#16a34a';
+    renderChips(); populateFilters(); renderAll();
   }catch(e){
+    populateFilters(); renderPanel();
     conn.textContent='● 연결 실패'; conn.style.color='#dc2626';
     grid.innerHTML='<div class="empty">창고 연결 실패: '+(e.message||e)+'<br>(로컬 파일은 네트워크가 막혀 있을 수 있어요. Aside/크롬에서 열어보세요.)</div>';
     const note=document.getElementById('note'); note.className='note warn';
