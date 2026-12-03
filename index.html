@@ -469,11 +469,14 @@ function openModal(a){
   const cat=(a.category||'미분류');
   const land=a.dest_kind==='blog'?'파컨 · 블로그':'쇼핑몰';
   const co=a.company||companyOf(a);
+  const vurl=a.video_url;
   const m=document.getElementById('modal');
   m.innerHTML=`
     <div class="m-media">
-      ${img?`<img src="${img}" referrerpolicy="no-referrer">`:'<div style="color:#64748b;font-size:13px">이미지 없음</div>'}
-      ${isVideo?'<span class="vbadge">▶ 영상</span>':''}
+      ${vurl
+        ? `<video src="${vurl}" controls autoplay muted playsinline referrerpolicy="no-referrer" ${img?`poster="${img}"`:''} style="position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000"></video>`
+        : (img?`<img src="${img}" referrerpolicy="no-referrer">`:'<div style="color:#64748b;font-size:13px">이미지 없음</div>')}
+      ${isVideo&&!vurl?'<span class="vbadge">▶ 영상</span>':''}
     </div>
     <div class="m-info">
       <button class="m-close" onclick="closeModal()">×</button>
